@@ -1,0 +1,88 @@
+﻿import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import scrapeSteamCatalog as catalog
+from storeBrowse import enrich
+
+
+def game(appid, rank):
+    return dict(appid=str(appid), steam_rank=rank, title=str(appid), discount=50,
+                final_price_php=50, tag_ids=[19])
+
+
+def item(cents=5000):
+    return dict(best_purchase_option=dict(final_price_in_cents=str(cents), discount_pct=50,
+                                          active_discounts=[dict(discount_end_date=1800000000)]),
+                tagids=[19, 122], platforms=dict(steam_deck_compat_category=3))
+
+
+class TestCatalog(unittest.TestCase):
+    def test_single_query_preserves_rank_and_metadata(self):
+        session = Mock()
+        items = [dict(item(), id=i, appid=i, name=str(i), success=1, type=0, visible=True)
+                 for i in (42, 99)]
+        items[0]["visible"] = False
+        session.get.return_value.json.return_value = {"response": dict(
+            metadata=dict(total_matching_records=1002, start=1000, count=2),
+            ids=[{"appid":42},{"appid":99}], store_items=items)}
+        _, keys, games = catalog.fetch_page(session, 1000)
+        session.get.assert_called_once()
+        self.assertIn("IStoreQueryService/Query/v1", session.get.call_args.args[0])
+        request = json.loads(session.get.call_args.kwargs["params"]["input_json"])
+        self.assertEqual(request["query"]["count"], 1000)
+        self.assertEqual(request["query"]["sort"], 11)
+        self.assertEqual(request["query"]["filters"]["content_descriptors_excluded"], [3,4])
+        self.assertEqual(keys, [42,99])
+        self.assertEqual([g["steam_rank"] for g in games], [1002])
+        self.assertEqual(games[0]["steam_deck_status"], "Verified")
+        self.assertTrue(games[0]["expiration_date"])
+
+    def test_enrichment(self):
+        result = enrich(game(1, 1), item())
+        self.assertEqual(result["genres"], ["Action", "RPG"])
+        self.assertEqual(result["steam_deck_status"], "Verified")
+        self.assertTrue(result["expiration_date"])
+        mismatch = enrich(game(1, 1), item(5100))
+        self.assertIsNone(mismatch["expiration_date"])
+        self.assertEqual(mismatch["store_status"], "price_mismatch")
+        self.assertEqual(enrich(game(1, 1), None)["genres"], ["Action"])
+
+    @patch("scrapeSteamCatalog.time.sleep")
+    @patch("scrapeSteamCatalog.query")
+    def test_retry_misaligned_page(self, query, sleep):
+        query.side_effect = [ValueError("bad page"), dict(
+            metadata=dict(total_matching_records=1,start=0,count=1),
+            ids=[dict(appid=1)], store_items=[dict(id=1,success=0)])]
+        self.assertEqual(catalog.fetch_page(None, 0), (1,[1],[]))
+        self.assertEqual(query.call_count, 2)
+        sleep.assert_called_once()
+
+    @patch("scrapeSteamCatalog.fetch_page")
+    def test_resume_dedup_and_safe_publish(self, page):
+        page.side_effect = [(2002, list(range(1000)), [game(1, 2)]),
+                            (2002, list(range(1000, 2000)), []),
+                            (2002, [2000, 2001], [game(1, 2001), game(2, 2002)])]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            final = root / "sales.json"
+            final.write_text("old")
+            catalog.crawl(root, max_pages=1, delay=0)
+            self.assertEqual(final.read_text(), "old")
+            self.assertFalse(json.loads((root / "preview.json").read_text())["complete"])
+            catalog.crawl(root, delay=0)
+            self.assertEqual([call.args[1] for call in page.call_args_list], [0, 1000, 2000])
+            data = json.loads(final.read_text())
+            self.assertTrue(data["complete"])
+            self.assertEqual(data["order"], "storequery_11")
+            self.assertEqual([g["steam_rank"] for g in data["games"]], [2, 2002])
+
+    def test_rate_limit(self):
+        self.assertEqual(catalog.retry_delay(Mock(status_code=429, headers={"Retry-After": "95"}), 0), 95)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
