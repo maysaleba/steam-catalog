@@ -1,3 +1,5 @@
 /.steam-catalog/
 __pycache__/
 /output/
+gcp_key.json
+.env

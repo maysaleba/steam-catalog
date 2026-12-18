@@ -1,4 +1,4 @@
-"""Authenticated backup of the four durable SQLite databases. Run between crawls."""
+"""Authenticated backup of the durable SQLite databases. Run between crawls."""
 import argparse
 from contextlib import closing
 from io import BytesIO
@@ -16,6 +16,10 @@ TABLES = {"games.sqlite": "games", "prices-ph.sqlite": "offers",
           "hltb.sqlite": "titles", "itad-ph.sqlite": "mappings"}
 
 
+def tables_with_popularity():
+    return {**TABLES, "popularity.sqlite": "report"}
+
+
 def check(path, table):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
@@ -27,7 +31,8 @@ def check(path, table):
 def save(folder, destination, box):
     buf = BytesIO()
     with ZipFile(buf, "w", ZIP_DEFLATED, compresslevel=3) as data:
-        for name, table in TABLES.items():
+        tables = tables_with_popularity() if (folder / "popularity.sqlite").exists() else TABLES
+        for name, table in tables.items():
             source = folder / name
             check(source, table)
             if any(Path(str(source)+suffix).exists() for suffix in ("-wal", "-journal")):
@@ -39,17 +44,19 @@ def save(folder, destination, box):
 
 def restore(folder, source, box):
     folder.mkdir(exist_ok=True, parents=True)
-    if any((folder/name).exists() for name in TABLES):
+    if any((folder/name).exists() for name in tables_with_popularity()):
         raise FileExistsError("Restore requires a clean directory")
     with TemporaryDirectory(dir=folder) as temp:
         with ZipFile(BytesIO(box.decrypt(source.read_bytes()))) as data:
-            if sorted(data.namelist()) != sorted(TABLES):
+            # Older backups predate Analytics and contain only the original four files.
+            tables = tables_with_popularity() if "popularity.sqlite" in data.namelist() else TABLES
+            if sorted(data.namelist()) != sorted(tables):
                 raise ValueError("Unexpected database set")
-            for name, table in TABLES.items():
+            for name, table in tables.items():
                 path = Path(temp)/name
                 path.write_bytes(data.read(name))
                 check(path, table)
-        for name in TABLES:
+        for name in tables:
             (Path(temp)/name).rename(folder/name)
 
 

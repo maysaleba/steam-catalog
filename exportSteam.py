@@ -7,6 +7,8 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from popularity import load
+
 ROOT = Path(__file__).resolve().parent
 BUCKETS = 512
 
@@ -15,6 +17,20 @@ def write(path, records):
     raw = json.dumps(records, ensure_ascii=False, separators=(",", ":")).encode()
     path.write_bytes(gzip.compress(raw, compresslevel=6, mtime=0))
     return path.stat().st_size
+
+
+def rank_cards(cards, counts):
+    # Keep the full catalog in native order for other sorts and deal scoring.
+    viewed = [card for card in cards if counts.get(card["appid"], 0) > 0]
+    viewed.sort(key=lambda card: (-counts[card["appid"]], card["steam_rank"]))
+    for rank, card in enumerate(viewed, 1):
+        card["popular_rank"] = rank
+    print("Ranked active games with GA views:", len(viewed))
+
+
+def first_page(cards):
+    return sorted(cards, key=lambda card: (
+        card.get("popular_rank", float("inf")), card["steam_rank"]))[:40]
 
 
 def export(source, destination):
@@ -42,8 +58,8 @@ def export(source, destination):
     with TemporaryDirectory(dir=destination) as directory:
         temp = Path(directory)
         sizes = [write(temp / f"{i}.json.gz", games) for i, games in enumerate(buckets)]
-        # The SELECT above already orders by Steam's ascending rank.
-        first = cards[:40]
+        rank_cards(cards, load(source.parent))
+        first = first_page(cards)
         preview = write(temp / "first.json.gz", first)
         print("First page bytes:", preview)
         size = write(temp / "catalog.json.gz", cards)

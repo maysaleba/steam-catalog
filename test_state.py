@@ -38,3 +38,11 @@ class BackupTests(unittest.TestCase):
         with self.assertRaises(CryptoError):
             restore(self.target, self.snapshot, self.box)
         self.assertFalse(list(self.target.glob("*.sqlite")))
+
+    def test_backup_with_optional_popularity(self):
+        from popularity import save as store, load
+        store(self.root, {"42": 3})
+        newer = self.root / "updated.enc"
+        save(self.root, newer, self.box)
+        restore(self.target, newer, self.box)
+        self.assertEqual(load(self.target), {"42":3})

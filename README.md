@@ -16,11 +16,25 @@ optional. Without it the workflow uses local and cached price history. When
 configured, online enrichment is limited to the first 500 games and three
 minutes. A timeout falls back to cached prices.
 
+## Steam Popular ranking
+
+The workflow reads GA_SERVICE_ACCOUNT_JSON from Actions secrets. For local runs,
+point GOOGLE_APPLICATION_CREDENTIALS at a service account file with GA4 read
+access and run python popularity.py before python buildWebsite.py. The report
+uses screenPageViews for /steam/games/{appid} paths from three days ago through
+today in the property time zone. The private popularity.sqlite cache is replaced
+on a successful fetch, including empty reports. On failure it remains usable for
+24 hours, then the site falls back to native Steam order.
+
+Only viewed games receive a public popular_rank. Steam rank breaks ties and
+orders the remaining listings. The preview follows Popular while the full file
+retains Steam order. No raw counts or credentials are included in the export.
+
 ## Database recovery
 
 The Actions variable STATE_RELEASE_ID identifies a draft release. Keep it in
 draft. It holds the seed and up to seven rolling encrypted snapshots of
-games.sqlite, prices-ph.sqlite, hltb.sqlite and itad-ph.sqlite. Each contains
+games.sqlite, prices-ph.sqlite, hltb.sqlite, itad-ph.sqlite and, once populated, popularity.sqlite. Each contains
 the accumulated data. Keep an independent copy of the seed and the base64
 32-byte CATALOG_STATE_KEY in secure storage. Never commit the key. Back up
 the latest encrypted release asset separately for longer retention.

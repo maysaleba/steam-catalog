@@ -3,7 +3,7 @@ import gzip
 import json
 from pathlib import Path
 
-from exportSteam import BUCKETS, ROOT
+from exportSteam import BUCKETS, ROOT, first_page
 
 
 def verify(folder):
@@ -15,8 +15,13 @@ def verify(folder):
             return json.load(source)
 
     cards = read("catalog")
-    if not cards or read("first") != cards[:40]:
+    if not cards or read("first") != first_page(cards):
         raise ValueError("Empty or mismatched Steam preview")
+    if any("page_views" in card for card in cards):
+        raise ValueError("Raw GA counts cannot be published")
+    ranks = sorted(c["popular_rank"] for c in cards if "popular_rank" in c)
+    if ranks != list(range(1, len(ranks)+1)):
+        raise ValueError("Invalid Popular order")
     remaining = {}
     rank = 0
     for card in cards:

@@ -1,3 +1,4 @@
 requests>=2.31,<3
 beautifulsoup4>=4.12,<5
 PyNaCl>=1.5,<2
+google-auth[requests]>=2.30,<3
