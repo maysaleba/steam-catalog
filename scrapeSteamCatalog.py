@@ -10,7 +10,7 @@ from pathlib import Path
 
 import requests
 from gameArchive import archive, remember
-from priceHistory import observe, open_history
+from priceHistory import observe, open_history, exclude_bundles
 from storeQuery import normalize, query, validate
 
 COUNTRY = "PH"
@@ -36,7 +36,7 @@ def retry_delay(response, attempt):
     return delay
 
 
-def fetch_page(session, start):
+def fetch_page(session, start, excluded=None):
     for attempt in range(5):
         try:
             page = query(session, start, PAGE_SIZE, SORT, content_descriptors_excluded=[3, 4])
@@ -44,10 +44,13 @@ def fetch_page(session, start):
             if total <= start or len(ids) < min(PAGE_SIZE, total - start):
                 raise ValueError(f"Unexpected row count at {start} of {total}")
             games = []
+            rejected = []
             for rank, item in enumerate(page["store_items"], start + 1):
-                game = normalize(item, rank)
+                game = normalize(item, rank, rejected)
                 if game:
                     games.append(game)
+            if excluded is not None:
+                excluded.extend(rejected)
             return total, ids, games
         except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
             response = getattr(exc, "response", None)
@@ -60,7 +63,7 @@ def fetch_page(session, start):
             time.sleep(delay)
 
 
-def export(db, folder, started, total, scanned, complete=True):
+def export(db, folder, started, total, scanned, complete=True, excluded=()):
     count = db.execute("SELECT count(*) FROM games").fetchone()[0]
     if not count:
         raise ValueError("No eligible games found; refusing to replace the previous export")
@@ -75,6 +78,8 @@ def export(db, folder, started, total, scanned, complete=True):
         closing(open_history(folder)) as history, history,
         temp.open("w", encoding="utf8") as f,
     ):
+        if complete:
+            exclude_bundles(history, excluded)
         f.write(json.dumps(metadata)[:-1] + ', "games":[\n')
         for index, (record,) in enumerate(db.execute("SELECT record FROM games ORDER BY rowid")):
             if index:
@@ -95,6 +100,7 @@ def crawl(folder=ROOT, max_pages=None, restart=False, delay=1.0):
         session.headers.update({"User-Agent": "Mozilla/5.0"})
         db.execute("CREATE TABLE IF NOT EXISTS games (appid TEXT PRIMARY KEY, record TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS checkpoint (id INTEGER PRIMARY KEY, started TEXT, offset INTEGER, tail TEXT, total INTEGER)")
+        db.execute("CREATE TABLE IF NOT EXISTS bundles (appid TEXT, ends TEXT, cents INTEGER, PRIMARY KEY(appid, ends, cents))")
         state = db.execute("SELECT started, offset, tail, total FROM checkpoint WHERE id=1").fetchone()
         if state and not restart:
             started, start, previous_page, total = state
@@ -105,6 +111,7 @@ def crawl(folder=ROOT, max_pages=None, restart=False, delay=1.0):
             started, start, previous_page, total = datetime.now(MANILA).isoformat(), 0, [], 0
             with db:
                 db.execute("DELETE FROM games")
+                db.execute("DELETE FROM bundles")
                 db.execute("DELETE FROM checkpoint")
         pages = 0
         while not total or start < total:
@@ -114,7 +121,8 @@ def crawl(folder=ROOT, max_pages=None, restart=False, delay=1.0):
                 return
             if pages:
                 time.sleep(delay)
-            total, keys, games = fetch_page(session, start)
+            excluded = []
+            total, keys, games = fetch_page(session, start, excluded=excluded)
             if previous_page == keys:
                 raise RuntimeError(f"Steam repeated the previous page at {start}")
             end = start + len(keys)
@@ -122,6 +130,7 @@ def crawl(folder=ROOT, max_pages=None, restart=False, delay=1.0):
             # Preserve raw offsets even when offers are filtered or duplicated.
             start = end
             with db:
+                db.executemany("INSERT OR IGNORE INTO bundles VALUES (?,?,?)", excluded)
                 db.executemany("INSERT INTO games VALUES (?, ?) ON CONFLICT(appid) DO NOTHING",
                                ((g["appid"], json.dumps(g, ensure_ascii=False, separators=(",", ":"))) for g in games))
                 db.execute("INSERT OR REPLACE INTO checkpoint VALUES (1, ?, ?, ?, ?)",
@@ -131,7 +140,7 @@ def crawl(folder=ROOT, max_pages=None, restart=False, delay=1.0):
                 export(db, folder, started, total, end, complete=False)
             if pages == 1 or pages % 10 == 0 or end >= total:
                 print(f"Scanned {end:,}/{total:,} StoreQuery rows", flush=True)
-        export(db, folder, started, total, start)
+        export(db, folder, started, total, start, excluded=db.execute("SELECT appid,ends,cents FROM bundles"))
         with db:
             db.execute("DELETE FROM checkpoint")
 

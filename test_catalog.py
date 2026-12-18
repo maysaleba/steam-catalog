@@ -32,6 +32,7 @@ class TestCatalog(unittest.TestCase):
         session.get.assert_called_once()
         self.assertIn("IStoreQueryService/Query/v1", session.get.call_args.args[0])
         request = json.loads(session.get.call_args.kwargs["params"]["input_json"])
+        self.assertTrue(request["data_request"]["include_all_purchase_options"])
         self.assertEqual(request["query"]["count"], 1000)
         self.assertEqual(request["query"]["sort"], 11)
         self.assertEqual(request["query"]["filters"]["content_descriptors_excluded"], [3,4])
@@ -39,6 +40,31 @@ class TestCatalog(unittest.TestCase):
         self.assertEqual([g["steam_rank"] for g in games], [1002])
         self.assertEqual(games[0]["steam_deck_status"], "Verified")
         self.assertTrue(games[0]["expiration_date"])
+
+    def test_bundle_replaced_by_standalone_package(self):
+        from storeQuery import normalize
+        bundle = dict(item(29736)["best_purchase_option"], bundleid=98147)
+        base = dict(packageid=129576, final_price_in_cents="29900", discount_pct=90,
+                    formatted_original_price="PHP 2990", included_game_count=1,
+                    active_discounts=[dict(discount_end_date=1799085600)])
+        record = dict(appid=534380, type=0, visible=True, success=1, name="Dying Light 2",
+                      best_purchase_option=bundle, purchase_options=[bundle, base])
+        excluded = []
+        result = normalize(record, 27, excluded)
+        self.assertEqual(result["final_price_php"], 299)
+        self.assertEqual(result["original_price"], "PHP 2990")
+        self.assertEqual(result["discount"], 90)
+        self.assertEqual(result["packageid"], 129576)
+        self.assertEqual(result["expiration_date"], "2027-01-04T18:00:00+00:00")
+        self.assertEqual(excluded[0][2], 29736)
+        record["purchase_options"] = [bundle, dict(base, included_game_count=2)]
+        self.assertIsNone(normalize(record, 27))
+        record["purchase_options"] = [dict(base, discount_pct=0), base]
+        self.assertIsNone(normalize(record, 27))
+        record["purchase_options"] = [dict(base, final_price_in_cents="29736")]
+        excluded.clear()
+        normalize(record, 27, excluded)
+        self.assertFalse(excluded)
 
     def test_enrichment(self):
         result = enrich(game(1, 1), item())
