@@ -13,8 +13,10 @@ updates local prices and playtimes, verifies the static files, saves a new
 backup and deploys only output/steam-data to Pages. No website build is needed.
 A failed collection leaves the last deployment in place. ITAD_API_KEY is
 optional. Without it the workflow uses local and cached price history. When
-configured, online enrichment is limited to the first 500 games and three
-minutes. A timeout falls back to cached prices.
+configured, online enrichment is limited to 500 eligible games and three minutes per run.
+Unchecked games come first, then the oldest due checks, with Steam rank
+breaking ties. Completed batches are saved in itad-ph.sqlite. Empty PH
+results wait a day and missing mappings wait seven days before retrying. A timeout falls back to cached prices.
 
 ## Steam Popular ranking
 

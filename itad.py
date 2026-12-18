@@ -20,6 +20,7 @@ def connect(folder):
         CREATE TABLE IF NOT EXISTS mappings(appid TEXT PRIMARY KEY, uuid TEXT, retry REAL);
         CREATE TABLE IF NOT EXISTS lows(uuid TEXT PRIMARY KEY, cents INTEGER, stamp TEXT, refresh REAL);
         CREATE TABLE IF NOT EXISTS deals(uuid TEXT PRIMARY KEY, cents INTEGER, ends TEXT, stamp TEXT);
+        CREATE TABLE IF NOT EXISTS checks(appid TEXT PRIMARY KEY, checked REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS throttle(next_call REAL);
         CREATE TABLE IF NOT EXISTS prices(appid TEXT PRIMARY KEY, snapshot TEXT, low_php REAL,
                                          badge TEXT, source TEXT);
@@ -156,6 +157,42 @@ def fetch_starts(db, games, session, key):
                         break
 
 
+def enrichment_queue(db, games, limit):
+    """Choose unchecked games first, then oldest due checks, keeping Steam order on ties."""
+    now = time.time()
+    history = {app: (retry, refresh, checked) for app, retry, refresh, checked in db.execute("""
+        SELECT mappings.appid, retry, refresh, checked FROM mappings
+        LEFT JOIN lows USING(uuid) LEFT JOIN checks USING(appid)
+    """)}
+    due = []
+    seen = set()
+    for game in games:
+        app = str(game["appid"])
+        if app in seen:
+            continue
+        seen.add(app)
+        retry, refresh, checked = history.get(app, (None, None, None))
+        # Include legacy cache dates and throttle successful responses with no PH low.
+        last = max(checked or 0, (refresh or 0) - 86400, (retry or 0) - 7 * 86400)
+        if (retry or 0) <= now and (refresh or 0) <= now and (not checked or checked + 86400 <= now):
+            due.append((last, game))
+    due.sort(key=lambda item: item[0])
+    print("ITAD due:", len(due), "selected:", len(due[:limit]), flush=True)
+    return [game for _, game in due[:limit]]
+
+
+def refresh(db, games, session, key, limit):
+    queue = enrichment_queue(db, games, limit)
+    for offset in range(0, len(queue), LOW_BATCH_SIZE):
+        batch = queue[offset:offset + LOW_BATCH_SIZE]
+        enrich(db, batch, session, key)
+        fetch_starts(db, batch, session, key)
+        with db:
+            db.executemany("INSERT OR REPLACE INTO checks VALUES (?,?)",
+                           [(game["appid"], time.time()) for game in batch])
+        print("ITAD completed:", offset + len(batch), flush=True)
+
+
 def new_low(low_stamp, deal_stamp):
     try:
         return datetime.fromisoformat(low_stamp) >= datetime.fromisoformat(deal_stamp) - timedelta(days=1)
@@ -213,8 +250,7 @@ def main():
         try:
             if args.online:
                 with requests.Session() as session:
-                    enrich(db, games[:args.limit], session, key)
-                    fetch_starts(db, games[:args.limit], session, key)
+                    refresh(db, games, session, key, args.limit)
         finally:
             publish(db, data, not args.local_only)
 

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from itad import connect, enrich, import_cache, publish
+from itad import connect, enrich, import_cache, publish, enrichment_queue, refresh
 
 
 class CacheTests(unittest.TestCase):
@@ -16,6 +16,40 @@ class CacheTests(unittest.TestCase):
         self.uid = "018d937f-6ed9-71ca-8010-4baa9771ef55"
         self.game = dict(appid="1", final_price_php=10, observed_low_php=10,
                          observed_low_badge="new_low", store_status="matched")
+
+    @patch("itad.request", return_value=[])
+    def test_rotation_survives_restart_and_empty_lows(self, call):
+        games = [dict(appid=str(i)) for i in range(5)]
+        with self.db:
+            self.db.executemany("INSERT INTO mappings VALUES (?,?,NULL)",
+                                [(str(i), str(i)) for i in range(5)])
+        with patch("itad.time.time", return_value=2000000):
+            refresh(self.db, games, None, "test", 2)
+            with connect(self.root) as reopened:
+                refresh(reopened, games, None, "test", 2)
+            reopened.close()
+        with patch("itad.time.time", return_value=2100000):
+            refresh(self.db, games, None, "test", 2)
+        self.assertEqual([c.kwargs["ids"] for c in call.call_args_list],
+                         [["0", "1"], ["2", "3"], ["4", "0"]])
+
+    @patch("itad.time.time", return_value=2000000)
+    def test_queue_skips_fresh_and_negative_cache(self, clock):
+        self.db.execute("INSERT INTO mappings VALUES ('1',NULL,2100000)")
+        self.db.execute("INSERT INTO mappings VALUES ('2','a',NULL)")
+        self.db.execute("INSERT INTO lows VALUES ('a',100,NULL,2100000)")
+        games = [dict(appid=i) for i in ["1", "2", "3", "3", "4"]]
+        self.assertEqual(enrichment_queue(self.db, games, 2), [games[2], games[4]])
+
+    @patch("itad.request", side_effect=[[], RuntimeError("interrupted")])
+    def test_interrupted_batch_is_retried(self, call):
+        games = [dict(appid=str(i)) for i in range(201)]
+        with self.db:
+            self.db.executemany("INSERT INTO mappings VALUES (?,?,NULL)",
+                                [(str(i), str(i)) for i in range(201)])
+        with self.assertRaises(RuntimeError):
+            refresh(self.db, games, None, "test", 500)
+        self.assertEqual(enrichment_queue(self.db, games, 500), games[200:])
 
     @patch("itad.request")
     def test_import_and_resume(self, call):
