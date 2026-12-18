@@ -1,11 +1,6 @@
 name: Refresh Steam data
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 1,7,13,19 * * *'
-      timezone: Pacific/Auckland
-    - cron: '0 3,5,9,11,15,17,21,23 * * *'
-      timezone: Pacific/Auckland
 
 permissions: {}
 concurrency:
@@ -14,7 +9,7 @@ concurrency:
 
 jobs:
   collect:
-    if: github.ref == 'refs/heads/main' && (github.event.schedule != '0 3,5,9,11,15,17,21,23 * * *' || vars.MAJOR_SALE == 'true')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

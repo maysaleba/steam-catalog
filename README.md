@@ -2,12 +2,11 @@
 
 This standalone collector reads Philippine Steam sale listings from IStoreQueryService/Query/v1 in sort order 11. GitHub Actions publishes the generated data independently of the React website. Use Python 3.11 or later.
 
-## Scheduled publishing
+## Refreshing the catalog
 
-Refresh Steam data runs at 01:00, 07:00, 13:00 and 19:00 Pacific/Auckland.
-Set the Actions variable MAJOR_SALE to true for all odd hours. The 07:00
-run also covers sale launches. Start an additional run from the Actions tab
-when necessary. GitHub can delay scheduled jobs. Only main publishes.
+The workflow runs only through workflow_dispatch on main. Use Run workflow
+in GitHub Actions or trigger publish-data.yml through the GitHub API with
+ref set to main. Configure all refresh times in the external scheduler.
 
 The workflow restores the latest encrypted backup, collects the PH catalog,
 updates local prices and playtimes, verifies the static files, saves a new
