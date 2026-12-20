@@ -23,7 +23,7 @@ results wait a day and missing mappings wait seven days before retrying. A timeo
 The workflow reads GA_SERVICE_ACCOUNT_JSON from Actions secrets. For local runs,
 point GOOGLE_APPLICATION_CREDENTIALS at a service account file with GA4 read
 access and run python popularity.py before python buildWebsite.py. The report
-uses screenPageViews for /steam/games/{appid} paths from three days ago through
+uses screenPageViews for /steam/games/{appid} paths from yesterday through
 today in the property time zone. The private popularity.sqlite cache is replaced
 on a successful fetch, including empty reports. On failure it remains usable for
 24 hours, then the site falls back to native Steam order.

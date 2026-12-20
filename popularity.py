@@ -18,7 +18,7 @@ def fetch_counts(session):
     offset = 0
     while True:
         body = {
-            "dateRanges": [{"startDate": "3daysAgo", "endDate": "today"}],
+            "dateRanges": [{"startDate": "yesterday", "endDate": "today"}],
             "dimensions": [{"name": "pagePath"}],
             "metrics": [{"name": "screenPageViews"}],
             "dimensionFilter": {"filter": {"fieldName": "pagePath", "stringFilter": {

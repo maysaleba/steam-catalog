@@ -25,7 +25,7 @@ class PopularityTests(TestCase):
         query = session.post.call_args.kwargs["json"]
         self.assertEqual(query["offset"], "2")
         self.assertEqual(query["metrics"][0]["name"], "screenPageViews")
-        self.assertEqual(query["dateRanges"], [{"startDate":"3daysAgo", "endDate":"today"}])
+        self.assertEqual(query["dateRanges"], [{"startDate":"yesterday", "endDate":"today"}])
 
     def test_preview(self):
         cards = [dict(appid=str(n),steam_rank=n) for n in range(1,50)]
