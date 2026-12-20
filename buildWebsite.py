@@ -17,7 +17,8 @@ PRAGMA user_version=1;
 CREATE TABLE snapshot(started TEXT, generated TEXT, country TEXT, currency TEXT, count INTEGER);
 CREATE TABLE games(
     steam_rank INTEGER PRIMARY KEY, appid TEXT UNIQUE NOT NULL, title TEXT NOT NULL,
-    image_url TEXT, publisher TEXT, release_date TEXT, review_count INTEGER, review_percent INTEGER,
+    image_url TEXT, landscape_url TEXT, publisher TEXT, release_date TEXT,
+    review_count INTEGER, review_percent INTEGER,
     steam_deck_status TEXT, genres TEXT, discount INTEGER, original_price TEXT,
     final_price_php REAL, expiration_date TEXT, low_php REAL, low_status TEXT, low_source TEXT,
     sale_started TEXT
@@ -78,8 +79,9 @@ def build(folder=ROOT):
             for g in data["games"]:
                 app, rank = g["appid"], g["steam_rank"]
                 genres = list(dict.fromkeys(g.get("genres") or []))
-                db.execute("INSERT INTO games VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (rank, app, g["title"], g.get("image_url"), g.get("publisher"), g.get("release_date"),
+                db.execute("INSERT INTO games VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (rank, app, g["title"], g.get("image_url"), g.get("landscape_url"),
+                     g.get("publisher"), g.get("release_date"),
                      g["review_count"], g.get("review_percent"), g["steam_deck_status"], json.dumps(genres),
                      g["discount"], g.get("original_price"), g["final_price_php"], g.get("expiration_date"),
                      *prices[app], detected[app][0]))

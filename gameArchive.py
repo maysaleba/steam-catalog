@@ -4,7 +4,7 @@ import sqlite3
 from contextlib import contextmanager, closing
 from pathlib import Path
 
-FIELDS = ("title", "url", "image_url", "short_description", "publisher",
+FIELDS = ("title", "url", "image_url", "landscape_url", "short_description", "publisher",
           "release_date", "steam_deck_status", "tag_ids", "genres", "screenshots",
           "review_count", "review_percent")
 ARRAYS = {"tag_ids", "genres", "screenshots"}
@@ -23,7 +23,7 @@ def archive(folder, started):
         db.executescript("""
             CREATE TABLE IF NOT EXISTS games(
                 appid TEXT PRIMARY KEY, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
-                title TEXT NOT NULL, url TEXT, image_url TEXT, short_description TEXT,
+                title TEXT NOT NULL, url TEXT, image_url TEXT, landscape_url TEXT, short_description TEXT,
                 publisher TEXT, release_date TEXT, steam_deck_status TEXT,
                 tag_ids TEXT, genres TEXT, screenshots TEXT,
                 review_count INTEGER, review_percent INTEGER
@@ -33,6 +33,9 @@ def archive(folder, started):
                 SELECT *, last_seen=(SELECT max(last_seen) FROM games) AS in_latest_sale
                 FROM games;
         """)
+        columns = {row[1] for row in db.execute("PRAGMA table_info(games)")}
+        if "landscape_url" not in columns:
+            db.execute("ALTER TABLE games ADD COLUMN landscape_url TEXT")
         db.execute("BEGIN IMMEDIATE")
         latest = db.execute("SELECT max(last_seen) FROM games").fetchone()[0]
         if latest and latest > started:

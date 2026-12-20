@@ -13,10 +13,11 @@ def game(appid, rank):
                 final_price_php=50, tag_ids=[19])
 
 
-def item(cents=5000):
+def item(cents=5000, assets=None):
     return dict(best_purchase_option=dict(final_price_in_cents=str(cents), discount_pct=50,
                                           active_discounts=[dict(discount_end_date=1800000000)]),
-                tagids=[19, 122], platforms=dict(steam_deck_compat_category=3))
+                tagids=[19, 122], platforms=dict(steam_deck_compat_category=3),
+                assets=assets or {})
 
 
 class TestCatalog(unittest.TestCase):
@@ -71,10 +72,30 @@ class TestCatalog(unittest.TestCase):
         self.assertEqual(result["genres"], ["Action", "RPG"])
         self.assertEqual(result["steam_deck_status"], "Verified")
         self.assertTrue(result["expiration_date"])
+        self.assertIsNone(result["landscape_url"])
         mismatch = enrich(game(1, 1), item(5100))
         self.assertIsNone(mismatch["expiration_date"])
         self.assertEqual(mismatch["store_status"], "price_mismatch")
         self.assertEqual(enrich(game(1, 1), None)["genres"], ["Action"])
+
+    def test_landscape_url_uses_hashed_asset_path(self):
+        assets = {
+            "main_capsule": "abc123/capsule_616x353.jpg",
+            "header": "def456/header.jpg",
+            "library_capsule_2x": "hash/library_capsule_2x.jpg",
+        }
+        result = enrich(game(3717330, 5), item(assets=assets))
+        self.assertEqual(
+            result["landscape_url"],
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/3717330/abc123/capsule_616x353.jpg",
+        )
+        self.assertEqual(
+            result["image_url"],
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/3717330/hash/library_capsule_2x.jpg",
+        )
+        header_only = enrich(game(1, 1), item(assets={"header": "h/header.jpg"}))
+        self.assertTrue(header_only["landscape_url"].endswith("/steam/apps/1/h/header.jpg"))
+        self.assertIsNone(enrich(game(1, 1), item()) ["landscape_url"])
 
     @patch("scrapeSteamCatalog.time.sleep")
     @patch("scrapeSteamCatalog.query")

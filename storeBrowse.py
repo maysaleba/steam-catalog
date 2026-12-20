@@ -43,6 +43,10 @@ def extract(item):
         "publisher": ", ".join(p["name"] for p in basic.get("publishers", [])),
         "description": basic.get("short_description"),
         "cover": assets.get("library_capsule_2x") or assets.get("library_capsule"),
+        # Landscape store art. Newer apps keep assets under a hashed folder, so
+        # the path can only be read from the API rather than guessed.
+        "landscape": (assets.get("main_capsule_2x") or assets.get("main_capsule")
+                      or assets.get("header_2x") or assets.get("header")),
         "release": item.get("release", {}).get("steam_release_date"),
         "deck": RATINGS.get(deck),
         "screenshots": [shot["filename"] for shot in shots if shot.get("filename")],
@@ -70,9 +74,11 @@ def enrich(game, item):
     # Website gallery uses public, all-ages assets only.
     screenshots = [cdn + path.replace(".jpg", ".1920x1080.jpg", 1)
                    for path in data["screenshots"][:5]]
+    landscape = data["landscape"]
     return {
         **game, "tag_ids": tags, "genres": derive_genres(tags),
         "image_url": f"{cdn}steam/apps/{appid}/{cover}",
+        "landscape_url": f"{cdn}steam/apps/{appid}/{landscape}" if landscape else None,
         "short_description": unescape(data["description"] or ""),
         "publisher": data["publisher"], "screenshots": screenshots,
         "steam_deck_status": data["deck"] or "Unknown",
