@@ -6,7 +6,8 @@ from contextlib import closing
 from pathlib import Path
 
 from buildWebsite import ASSETS, build
-from exportSteam import home_summary
+from exportSteam import (CHUNK_SIZE, chunks, home_summary, low_cards, meta_summary,
+                         new_discounts_order, popular_order)
 
 
 def _card(title, steam_rank, **extra):
@@ -44,6 +45,24 @@ class HomeSummaryTests(unittest.TestCase):
         ]
         summary = home_summary(cards, count=2)
         self.assertEqual([c["title"] for c in summary["new"]], ["New", "Old"])
+
+
+class ChunkExportTests(unittest.TestCase):
+    def test_chunks_follow_sorts_and_low_subset(self):
+        cards = [
+            _card("Alpha", 1, discount=50, review_percent=90, review_count=100,
+                  low_status="new_low", sale_started="2026-12-18T01:00:00Z", image_url="a.jpg"),
+            _card("Beta", 2, discount=20, sale_started=None, image_url="b.jpg"),
+            _card("Gamma", 3, popular_rank=1, discount=60, sale_started="2026-12-19T01:00:00Z",
+                  image_url="g.jpg"),
+        ]
+        popular = popular_order(cards)
+        self.assertEqual([c["title"] for c in popular], ["Gamma", "Alpha", "Beta"])
+        self.assertEqual([c["title"] for c in new_discounts_order(cards)], ["Gamma", "Alpha", "Beta"])
+        self.assertEqual([len(part) for part in chunks(cards, 2)], [2, 1])
+        self.assertEqual([c["title"] for c in low_cards(cards)], ["Alpha"])
+        meta = meta_summary(cards, popular)
+        self.assertEqual(meta, {"total": 3, "chunkSize": CHUNK_SIZE, "lastRank": 3, "cover": "g.jpg"})
 
 
 class WebsiteTests(unittest.TestCase):

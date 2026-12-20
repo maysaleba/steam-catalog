@@ -14,6 +14,8 @@ from popularity import load
 ROOT = Path(__file__).resolve().parent
 BUCKETS = 512
 HOME_PREVIEW_COUNT = 6
+PAGE_SIZE = 40
+CHUNK_SIZE = 400
 
 
 def write(path, records):
@@ -31,9 +33,13 @@ def rank_cards(cards, counts):
     print("Ranked active games with GA views:", len(viewed))
 
 
-def first_page(cards):
+def popular_order(cards):
     return sorted(cards, key=lambda card: (
-        card.get("popular_rank", float("inf")), card["steam_rank"]))[:40]
+        card.get("popular_rank") or float("inf"), card["steam_rank"]))
+
+
+def first_page(cards):
+    return popular_order(cards)[:PAGE_SIZE]
 
 
 def _sale_started_ms(value):
@@ -84,6 +90,31 @@ def unique_by_title(cards):
     return result
 
 
+def new_discounts_order(cards):
+    last_rank = max((card.get("steam_rank") or 0) for card in cards) if cards else 0
+    return sorted(cards, key=lambda card: (
+        -(_sale_started_ms(card.get("sale_started")) or 0),
+        -_new_discount_score(card, last_rank),
+        card.get("steam_rank") or 0))
+
+
+def chunks(rows, size=CHUNK_SIZE):
+    return [rows[index:index + size] for index in range(0, len(rows), size)]
+
+
+def low_cards(cards):
+    return [card for card in cards if card.get("low_status") in ("new_low", "matches_low")]
+
+
+def meta_summary(cards, popular):
+    return {
+        "total": len(cards),
+        "chunkSize": CHUNK_SIZE,
+        "lastRank": max((card.get("steam_rank") or 0) for card in cards) if cards else 0,
+        "cover": popular[0].get("image_url") if popular else None,
+    }
+
+
 def home_summary(cards, count=HOME_PREVIEW_COUNT):
     """Home page summary mirroring the website's trending/new selection."""
     on_sale = [card for card in cards if _sale_started_ms(card.get("sale_started")) is not None]
@@ -129,15 +160,31 @@ def export(source, destination):
         temp = Path(directory)
         sizes = [write(temp / f"{i}.json.gz", games) for i, games in enumerate(buckets)]
         rank_cards(cards, load(source.parent))
-        first = first_page(cards)
-        preview = write(temp / "first.json.gz", first)
+        popular = popular_order(cards)
+        new_discounts = new_discounts_order(cards)
+        popular_chunks = chunks(popular)
+        new_chunks = chunks(new_discounts)
+        for index, chunk in enumerate(popular_chunks):
+            write(temp / f"popular-{index}.json.gz", chunk)
+        for index, chunk in enumerate(new_chunks):
+            write(temp / f"new-discounts-{index}.json.gz", chunk)
+        preview = write(temp / "first.json.gz", popular[:PAGE_SIZE])
         print("First page bytes:", preview)
         size = write(temp / "catalog.json.gz", cards)
         home = write(temp / "home.json.gz", home_summary(cards))
         print("Home summary bytes:", home)
-        for file in temp.glob("[0-9]*.json.gz"):
-            file.replace(destination / file.name)
-        for name in ("first", "catalog", "home"):
+        lows = write(temp / "lows.json.gz", low_cards(cards))
+        meta = write(temp / "meta.json.gz", meta_summary(cards, popular))
+        print("Lows bytes:", lows, "Meta bytes:", meta,
+              "Chunk files:", len(popular_chunks), "popular,", len(new_chunks), "new discounts")
+        patterns = ("[0-9]*.json.gz", "popular-*.json.gz", "new-discounts-*.json.gz")
+        for pattern in patterns:
+            for stale in destination.glob(pattern):
+                stale.unlink()
+        for pattern in patterns:
+            for file in temp.glob(pattern):
+                file.replace(destination / file.name)
+        for name in ("first", "catalog", "home", "lows", "meta"):
             (temp / f"{name}.json.gz").replace(destination / f"{name}.json.gz")
         print(count, "games. Bytes for catalog, median and max detail bucket, total:",
               size, sorted(sizes)[BUCKETS//2], max(sizes), size + preview + home + sum(sizes))

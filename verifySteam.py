@@ -3,7 +3,8 @@ import gzip
 import json
 from pathlib import Path
 
-from exportSteam import BUCKETS, ROOT, first_page, home_summary
+from exportSteam import (BUCKETS, ROOT, chunks, first_page, home_summary, low_cards,
+                         meta_summary, new_discounts_order, popular_order)
 
 
 def verify(folder):
@@ -39,9 +40,21 @@ def verify(folder):
             if not card or int(app) % BUCKETS != bucket or any(
                     item[k] != card[k] for k in ("title", "final_price_php", "expiration_date")):
                 raise ValueError(f"Mismatched Steam details for {app}")
-    if remaining or len(list(folder.glob("*.json.gz"))) != BUCKETS + 3:
+    popular = popular_order(cards)
+    new_discounts = new_discounts_order(cards)
+    if read("lows") != low_cards(cards):
+        raise ValueError("Mismatched Steam low subset")
+    if read("meta") != meta_summary(cards, popular):
+        raise ValueError("Mismatched Steam metadata")
+    popular_parts = chunks(popular)
+    new_parts = chunks(new_discounts)
+    for prefix, parts in (("popular", popular_parts), ("new-discounts", new_parts)):
+        if [read(f"{prefix}-{index}") for index in range(len(parts))] != parts:
+            raise ValueError(f"Mismatched Steam {prefix} chunks")
+    expected = BUCKETS + 5 + len(popular_parts) + len(new_parts)
+    if remaining or len(list(folder.glob("*.json.gz"))) != expected:
         raise ValueError("Incomplete or unexpected Steam data files")
-    print(f"Verified {len(cards)} games across {BUCKETS + 3} files")
+    print(f"Verified {len(cards)} games across {expected} files")
 
 
 if __name__ == "__main__":
