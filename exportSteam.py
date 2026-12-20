@@ -2,8 +2,10 @@
 import argparse
 import gzip
 import json
+import math
 import sqlite3
 from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -11,6 +13,7 @@ from popularity import load
 
 ROOT = Path(__file__).resolve().parent
 BUCKETS = 512
+HOME_PREVIEW_COUNT = 6
 
 
 def write(path, records):
@@ -31,6 +34,73 @@ def rank_cards(cards, counts):
 def first_page(cards):
     return sorted(cards, key=lambda card: (
         card.get("popular_rank", float("inf")), card["steam_rank"]))[:40]
+
+
+def _sale_started_ms(value):
+    """Date.parse(sale_started) or 0 equivalent; None when not a valid date."""
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return int(dt.timestamp() * 1000)
+
+
+def _wilson(percent, count):
+    if percent is None or count is None or count <= 0:
+        return -1.0
+    p = min(100.0, max(0.0, float(percent))) / 100
+    adjustment = 1.96 * 1.96 / count
+    return (p + adjustment / 2 - 1.96 * math.sqrt(
+        (p * (1 - p) + adjustment / 4) / count)) / (1 + adjustment)
+
+
+def _new_discount_score(card, last_rank):
+    steam_rank = card.get("steam_rank") or 0
+    popularity = 0.0
+    if steam_rank > 0 and last_rank >= steam_rank:
+        popularity = 1 - (steam_rank - 1) / max(1, last_rank - 1)
+    confidence = _wilson(card.get("review_percent"), card.get("review_count"))
+    points = 30 * max(0.0, confidence)
+    low = card.get("low_status")
+    low_bonus = 10 if low == "new_low" else 5 if low == "matches_low" else 0
+    discount = card.get("discount") or 0
+    return 40 * popularity + points + 0.2 * discount + low_bonus
+
+
+def unique_by_title(cards):
+    seen = set()
+    result = []
+    for card in cards:
+        key = str(card.get("title") or "").strip().lower()
+        if key:
+            if key in seen:
+                continue
+            seen.add(key)
+        result.append(card)
+    return result
+
+
+def home_summary(cards, count=HOME_PREVIEW_COUNT):
+    """Home page summary mirroring the website's trending/new selection."""
+    on_sale = [card for card in cards if _sale_started_ms(card.get("sale_started")) is not None]
+    last_rank = max((card.get("steam_rank") or 0) for card in cards) if cards else 0
+    ranked = sorted(on_sale, key=lambda card: (
+        0, card["popular_rank"]) if (card.get("popular_rank") or 0) > 0
+        else (1, card.get("steam_rank") or 0))
+    scored = [card for card in on_sale if (card.get("review_percent") or 0) > 0]
+    scored.sort(key=lambda card: (
+        -(_sale_started_ms(card.get("sale_started")) or 0),
+        -_new_discount_score(card, last_rank),
+        card.get("steam_rank") or 0))
+    return {
+        "count": len(unique_by_title(on_sale)),
+        "trending": unique_by_title(ranked)[:count],
+        "new": unique_by_title(scored)[:count],
+    }
 
 
 def export(source, destination):
@@ -63,12 +133,14 @@ def export(source, destination):
         preview = write(temp / "first.json.gz", first)
         print("First page bytes:", preview)
         size = write(temp / "catalog.json.gz", cards)
+        home = write(temp / "home.json.gz", home_summary(cards))
+        print("Home summary bytes:", home)
         for file in temp.glob("[0-9]*.json.gz"):
             file.replace(destination / file.name)
-        (temp / "first.json.gz").replace(destination / "first.json.gz")
-        (temp / "catalog.json.gz").replace(destination / "catalog.json.gz")
+        for name in ("first", "catalog", "home"):
+            (temp / f"{name}.json.gz").replace(destination / f"{name}.json.gz")
         print(count, "games. Bytes for catalog, median and max detail bucket, total:",
-              size, sorted(sizes)[BUCKETS//2], max(sizes), size + preview + sum(sizes))
+              size, sorted(sizes)[BUCKETS//2], max(sizes), size + preview + home + sum(sizes))
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ import gzip
 import json
 from pathlib import Path
 
-from exportSteam import BUCKETS, ROOT, first_page
+from exportSteam import BUCKETS, ROOT, first_page, home_summary
 
 
 def verify(folder):
@@ -17,6 +17,8 @@ def verify(folder):
     cards = read("catalog")
     if not cards or read("first") != first_page(cards):
         raise ValueError("Empty or mismatched Steam preview")
+    if read("home") != home_summary(cards):
+        raise ValueError("Mismatched Steam home summary")
     if any("page_views" in card for card in cards):
         raise ValueError("Raw GA counts cannot be published")
     ranks = sorted(c["popular_rank"] for c in cards if "popular_rank" in c)
@@ -37,9 +39,9 @@ def verify(folder):
             if not card or int(app) % BUCKETS != bucket or any(
                     item[k] != card[k] for k in ("title", "final_price_php", "expiration_date")):
                 raise ValueError(f"Mismatched Steam details for {app}")
-    if remaining or len(list(folder.glob("*.json.gz"))) != BUCKETS + 2:
+    if remaining or len(list(folder.glob("*.json.gz"))) != BUCKETS + 3:
         raise ValueError("Incomplete or unexpected Steam data files")
-    print(f"Verified {len(cards)} games across {BUCKETS + 2} files")
+    print(f"Verified {len(cards)} games across {BUCKETS + 3} files")
 
 
 if __name__ == "__main__":

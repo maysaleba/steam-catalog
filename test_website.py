@@ -6,6 +6,44 @@ from contextlib import closing
 from pathlib import Path
 
 from buildWebsite import ASSETS, build
+from exportSteam import home_summary
+
+
+def _card(title, steam_rank, **extra):
+    card = {
+        "appid": str(steam_rank),
+        "title": title,
+        "steam_rank": steam_rank,
+        "sale_started": "2026-12-18T00:00:00+08:00",
+        "review_percent": None,
+        "review_count": 0,
+        "discount": 50,
+        "low_status": "not_low",
+    }
+    card.update(extra)
+    return card
+
+
+class HomeSummaryTests(unittest.TestCase):
+    def test_home_summary_selects_trending_and_new(self):
+        cards = [
+            _card("Alpha", 1, popular_rank=2, review_percent=90, review_count=100),
+            _card("Alpha", 2, popular_rank=3),  # duplicate title is skipped
+            _card("Beta", 3),                    # unranked, unreviewed
+            _card("Gamma", 4, review_percent=80, sale_started=None),
+        ]
+        summary = home_summary(cards, count=2)
+        self.assertEqual(summary["count"], 2)
+        self.assertEqual([c["title"] for c in summary["trending"]], ["Alpha", "Beta"])
+        self.assertEqual([c["title"] for c in summary["new"]], ["Alpha"])
+
+    def test_home_summary_orders_new_by_sale_start_then_score(self):
+        cards = [
+            _card("Old", 1, review_percent=99, sale_started="2026-12-10T00:00:00Z"),
+            _card("New", 2, review_percent=70, sale_started="2026-12-19T00:00:00Z"),
+        ]
+        summary = home_summary(cards, count=2)
+        self.assertEqual([c["title"] for c in summary["new"]], ["New", "Old"])
 
 
 class WebsiteTests(unittest.TestCase):
