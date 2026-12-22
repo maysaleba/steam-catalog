@@ -200,3 +200,10 @@ Run python buildWebsite.py to generate the SQLite database and static files.
 For an existing database use python exportSteam.py. Run python verifySteam.py
 to check the preview, card order and all 512 detail buckets. Generated output
 is ignored by Git. The Pages workflow regenerates it on the runner.
+
+Every game in steam.sqlite becomes a detail page: the **no-deal state is the
+default** and only currently discounted cards carry prices. Games from the
+games.sqlite archive that are no longer on sale are appended with NULL price and
+deadline columns, so their buckets include `onSale: false`. List files
+(catalog, chunks, first, home, lows, meta) stay deals-only; detail buckets hold
+every game.

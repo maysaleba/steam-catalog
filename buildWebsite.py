@@ -48,9 +48,35 @@ def read_rows(path, query, params=()):
 
 def pack_screenshots(game, app):
     urls = game.get("screenshots") or []
+    if isinstance(urls, str):
+        urls = json.loads(urls)
     if any(url.startswith("@/") for url in urls):
         raise ValueError("Expected absolute screenshot URLs")
     return json.dumps(urls, separators=(",", ":")).replace('"' + ASSETS + app + '/', '"@/')
+
+
+def json_list(value):
+    if isinstance(value, list):
+        return value
+    if not value:
+        return []
+    try:
+        parsed = json.loads(value)
+    except (TypeError, ValueError):
+        return []
+    return parsed if isinstance(parsed, list) else []
+
+
+def load_archive_rows(folder, skip_apps):
+    """Games seen in earlier crawls that are no longer on sale; website rows
+    carry metadata only so their pages stay reachable in the no-deal state."""
+    archive = folder / "games.sqlite"
+    if not archive.exists():
+        return []
+    with closing(sqlite3.connect(archive.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        rows = [dict(row) for row in db.execute("SELECT * FROM games ORDER BY appid")]
+    return [row for row in rows if str(row["appid"]) not in skip_apps]
 
 
 def build(folder=ROOT):
@@ -89,13 +115,36 @@ def build(folder=ROOT):
                     (rank, g.get("url"), g.get("short_description"), pack_screenshots(g, app),
                      *times.get(app, (None, None, None))))
                 db.executemany("INSERT INTO genres VALUES (?,?)", ((name, rank) for name in genres))
+            # Archived games (seen in earlier crawls, not on sale now): metadata
+            # only, with sale/price columns NULL so the website shows the default
+            # no-deal page instead of a price table.
+            archive_rows = load_archive_rows(folder, {str(g["appid"]) for g in data["games"]})
+            next_rank = max((g["steam_rank"] for g in data["games"]), default=0)
+            for g in archive_rows:
+                next_rank += 1
+                app = str(g["appid"])
+                genres = list(dict.fromkeys(json_list(g.get("genres"))))
+                db.execute("INSERT INTO games VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (next_rank, app, g["title"], g.get("image_url"), g.get("landscape_url"),
+                     g.get("publisher"), g.get("release_date"),
+                     g.get("review_count"), g.get("review_percent"), g.get("steam_deck_status"), json.dumps(genres),
+                     None, None, None, None, None, None, None, None))
+                db.execute("INSERT INTO details VALUES (?,?,?,?,?,?,?)",
+                    (next_rank, g.get("url"), g.get("short_description"),
+                     pack_screenshots(g, app), *times.get(app, (None, None, None))))
+                db.executemany("INSERT INTO genres VALUES (?,?)", ((name, next_rank) for name in genres))
             db.executescript(INDEXES)
+            on_sale = db.execute(
+                "SELECT count(*) FROM games WHERE final_price_php IS NOT NULL").fetchone()[0]
             if (db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]
                     or db.execute("PRAGMA foreign_key_check").fetchone()
-                    or db.execute("SELECT count(*) FROM game_details").fetchone()[0] != data["count"]):
+                    or on_sale != data["count"]):
                 raise ValueError("Invalid website database")
+            archive_count = db.execute(
+                "SELECT count(*) FROM games WHERE final_price_php IS NULL").fetchone()[0]
         path.replace(output)
-    print(output, data["count"], "games,", output.stat().st_size, "bytes")
+    print(output, data["count"], "games (" + str(archive_count) + " archived pages),",
+          output.stat().st_size, "bytes")
 
 
 if __name__ == "__main__":

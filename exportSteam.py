@@ -134,15 +134,22 @@ def home_summary(cards, count=HOME_PREVIEW_COUNT):
     }
 
 
+def is_on_sale_card(card):
+    """A card is a deal when it carries a current PH sale price; archived
+    (no-deal) rows have no price fields."""
+    return card.get("final_price_php") is not None
+
+
 def export(source, destination):
     destination.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         count = db.execute("SELECT count FROM snapshot WHERE country='PH'").fetchone()[0]
-        cards = [dict(row) for row in db.execute("SELECT * FROM games ORDER BY steam_rank")]
-        if not cards or len(cards) != count:
+        all_cards = [dict(row) for row in db.execute("SELECT * FROM games ORDER BY steam_rank")]
+        cards = [card for card in all_cards if is_on_sale_card(card)]
+        if not cards or len(cards) != count or not all_cards:
             raise ValueError("Incomplete Steam database")
-        for card in cards:
+        for card in all_cards:
             card["genres"] = json.loads(card["genres"])
             for key in ("low_php", "low_source"):
                 del card[key]
@@ -153,8 +160,9 @@ def export(source, destination):
             item = dict(row)
             for key in ("genres", "screenshots"):
                 item[key] = json.loads(item[key])
+            item["onSale"] = item["final_price_php"] is not None
             buckets[int(item["appid"]) % BUCKETS].append(item)
-        if sum(map(len, buckets)) != count:
+        if sum(map(len, buckets)) != len(all_cards):
             raise ValueError("Incomplete detail records")
     with TemporaryDirectory(dir=destination) as directory:
         temp = Path(directory)
@@ -186,7 +194,7 @@ def export(source, destination):
                 file.replace(destination / file.name)
         for name in ("first", "catalog", "home", "lows", "meta"):
             (temp / f"{name}.json.gz").replace(destination / f"{name}.json.gz")
-        print(count, "games. Bytes for catalog, median and max detail bucket, total:",
+        print(count, "games (", len(all_cards) - count, "archived pages). Bytes for catalog, median and max detail bucket, total:",
               size, sorted(sizes)[BUCKETS//2], max(sizes), size + preview + home + sum(sizes))
 
 

@@ -33,11 +33,21 @@ def verify(folder):
             raise ValueError("Duplicate or out-of-order Steam card")
         rank = card["steam_rank"]
         remaining[app] = card
+    archived = 0
     for bucket in range(BUCKETS):
         for item in read(bucket):
             app = item["appid"]
+            if int(app) % BUCKETS != bucket:
+                raise ValueError(f"Mismatched Steam bucket for {app}")
+            if item.get("onSale") is False:
+                if item.get("final_price_php") is not None:
+                    raise ValueError(f"Off-sale Steam page has a price: {app}")
+                if app in remaining:
+                    raise ValueError(f"Off-sale Steam page in catalog: {app}")
+                archived += 1
+                continue
             card = remaining.pop(app, None)
-            if not card or int(app) % BUCKETS != bucket or any(
+            if not card or any(
                     item[k] != card[k] for k in ("title", "final_price_php", "expiration_date")):
                 raise ValueError(f"Mismatched Steam details for {app}")
     popular = popular_order(cards)
@@ -54,7 +64,7 @@ def verify(folder):
     expected = BUCKETS + 5 + len(popular_parts) + len(new_parts)
     if remaining or len(list(folder.glob("*.json.gz"))) != expected:
         raise ValueError("Incomplete or unexpected Steam data files")
-    print(f"Verified {len(cards)} games across {expected} files")
+    print(f"Verified {len(cards)} games ({archived} archived pages) across {expected} files")
 
 
 if __name__ == "__main__":
