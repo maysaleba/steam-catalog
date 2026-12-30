@@ -116,8 +116,9 @@ def build(folder=ROOT):
                      *times.get(app, (None, None, None))))
                 db.executemany("INSERT INTO genres VALUES (?,?)", ((name, rank) for name in genres))
             # Archived games (seen in earlier crawls, not on sale now): metadata
-            # only, with sale/price columns NULL so the website shows the default
-            # no-deal page instead of a price table.
+            # only, with sale columns NULL so the website shows the default
+            # no-deal page. The archived regular price stays so that page can
+            # still show what the game normally costs.
             archive_rows = load_archive_rows(folder, {str(g["appid"]) for g in data["games"]})
             next_rank = max((g["steam_rank"] for g in data["games"]), default=0)
             for g in archive_rows:
@@ -128,7 +129,7 @@ def build(folder=ROOT):
                     (next_rank, app, g["title"], g.get("image_url"), g.get("landscape_url"),
                      g.get("publisher"), g.get("release_date"),
                      g.get("review_count"), g.get("review_percent"), g.get("steam_deck_status"), json.dumps(genres),
-                     None, None, None, None, None, None, None, None))
+                     None, g.get("original_price"), None, None, None, None, None, None))
                 db.execute("INSERT INTO details VALUES (?,?,?,?,?,?,?)",
                     (next_rank, g.get("url"), g.get("short_description"),
                      pack_screenshots(g, app), *times.get(app, (None, None, None))))

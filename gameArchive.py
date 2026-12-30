@@ -6,7 +6,7 @@ from pathlib import Path
 
 FIELDS = ("title", "url", "image_url", "landscape_url", "short_description", "publisher",
           "release_date", "steam_deck_status", "tag_ids", "genres", "screenshots",
-          "review_count", "review_percent")
+          "review_count", "review_percent", "original_price")
 ARRAYS = {"tag_ids", "genres", "screenshots"}
 UPSERT = f"""
     INSERT INTO games(appid,first_seen,last_seen,{','.join(FIELDS)})
@@ -26,7 +26,7 @@ def archive(folder, started):
                 title TEXT NOT NULL, url TEXT, image_url TEXT, landscape_url TEXT, short_description TEXT,
                 publisher TEXT, release_date TEXT, steam_deck_status TEXT,
                 tag_ids TEXT, genres TEXT, screenshots TEXT,
-                review_count INTEGER, review_percent INTEGER
+                review_count INTEGER, review_percent INTEGER, original_price TEXT
             );
             CREATE INDEX IF NOT EXISTS seen ON games(last_seen);
             CREATE VIEW IF NOT EXISTS inventory AS
@@ -36,6 +36,8 @@ def archive(folder, started):
         columns = {row[1] for row in db.execute("PRAGMA table_info(games)")}
         if "landscape_url" not in columns:
             db.execute("ALTER TABLE games ADD COLUMN landscape_url TEXT")
+        if "original_price" not in columns:
+            db.execute("ALTER TABLE games ADD COLUMN original_price TEXT")
         db.execute("BEGIN IMMEDIATE")
         latest = db.execute("SELECT max(last_seen) FROM games").fetchone()[0]
         if latest and latest > started:

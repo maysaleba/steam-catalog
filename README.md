@@ -202,8 +202,11 @@ to check the preview, card order and all 512 detail buckets. Generated output
 is ignored by Git. The Pages workflow regenerates it on the runner.
 
 Every game in steam.sqlite becomes a detail page: the **no-deal state is the
-default** and only currently discounted cards carry prices. Games from the
-games.sqlite archive that are no longer on sale are appended with NULL price and
-deadline columns, so their buckets include `onSale: false`. List files
-(catalog, chunks, first, home, lows, meta) stay deals-only; detail buckets hold
-every game.
+default** and only currently discounted cards carry sale prices. Games from the
+games.sqlite archive that are no longer on sale are appended with NULL sale
+columns (`discount`, `final_price_php`, `expiration_date`, low/low history), so
+their buckets include `onSale: false`; the archived `original_price` is kept so
+the no-deal page can still show the regular price. The archive row carries
+`original_price` from the last crawl that saw the game on sale (the column is
+added on the next crawl for existing archives). List files (catalog, chunks,
+first, home, lows, meta) stay deals-only; detail buckets hold every game.
