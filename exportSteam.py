@@ -13,7 +13,7 @@ from popularity import load
 
 ROOT = Path(__file__).resolve().parent
 BUCKETS = 512
-HOME_PREVIEW_COUNT = 6
+HOME_PREVIEW_COUNT = 10
 PAGE_SIZE = 40
 CHUNK_SIZE = 400
 
